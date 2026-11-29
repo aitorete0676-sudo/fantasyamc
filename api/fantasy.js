@@ -99,15 +99,19 @@ async function priceTick() {
   if (pr.day === today) return pr;
   if (!(await redis("SET", "lock:prices", "1", "NX", "EX", 30))) return pr;
   try {
-    const [dem, uns, J] = await Promise.all([hgetall("dem"), hgetall("uns"), allJornadas()]);
+    const J = await allJornadas();
     const fresh = Object.values(J).filter(j => j.n >= G.FIRST_J && jDone(j) && !pr.pub.includes(j.n));   // los precios cambian con la jornada completa
+    const last3 = Object.values(J).filter(j => j.n < G.FIRST_J || jDone(j)).sort((a, b) => b.n - a.n).slice(0, 3);
     pr.tr = pr.tr || {};   // tendencia de cada jugador: lo que le dejó su última jornada, se va apagando día a día
+    // Aitor 2026-11-29: el precio NO depende de las pujas (somos pocos y muchos no juegan). Solo del rendimiento:
+    // forma = media de puntos de las 3 últimas jornadas. Buena forma → sube un poco cada día; mala o sin jugar → baja un poco.
     LIGA.players.forEach(p => {
-      let ch = Math.min(0.02, 0.005 * (+dem[p.id] || 0)) - Math.min(0.015, 0.005 * (+uns[p.id] || 0));   // Aitor 2026-11-24: cambios más suaves, como LaLiga Fantasy (los que más suben, 1-2 M al día)
+      const form = last3.length ? last3.reduce((a, j) => a + (G.mins(j, p.id) > 0 ? G.points(posOf(p.id), j, p.id) : 0), 0) / last3.length : 3;
+      let ch = Math.max(-0.004, Math.min(0.006, (form - 3) * 0.0012));
       let tr = (pr.tr[p.id] || 0) * 0.7;
       fresh.forEach(j => { tr += G.mins(j, p.id) > 0 ? Math.max(-0.02, Math.min(0.03, (G.points(posOf(p.id), j, p.id) - 3) * 0.005)) : -0.005; });
       pr.tr[p.id] = Math.abs(tr) < 0.0005 ? 0 : tr;
-      ch += tr + (Math.random() - 0.6) * 0.008;   // Aitor 2026-11-26: todos suben o bajan cada día, aunque sea poco. Como LaLiga Fantasy: ~60 % baja un poco, ~40 % sube; los grandes cambios vienen de pujas y jornadas
+      ch += tr + (Math.random() - 0.5) * 0.005;   // Aitor 2026-11-26: todos suben o bajan cada día, aunque sea poco
       const v0 = pr.v[p.id] || G.baseValue(0), dv = Math.max(-G.MAX_DAY, Math.min(G.MAX_DAY, v0 * ch));
       let v = Math.max(300000, Math.round((v0 + dv) / 1000) * 1000);   // nunca más de 2 M arriba o abajo en un día
       if (v === v0) v = v0 + (ch > 0 || v0 <= 300000 ? 1000 : -1000);   // nunca se queda igual
