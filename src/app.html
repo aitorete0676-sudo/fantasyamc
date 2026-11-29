@@ -613,13 +613,11 @@ function welcome() {
 /* ---- Alineación ---- */
 function lineView() {
   const c = cur(), l = myLineup(), lk = locked(), rows = GAME.FORMS[l.f], sq = new Set(mySquad());
-  const lastJ = allJ().filter(J => J.matches && J.matches.length).slice(-1)[0];
   let i = 1; const lines = [[["POR", 0]]].concat([["DEF", rows[0]], ["CEN", rows[1]], ["DEL", rows[2]]].map(([pos, n]) => { const a = []; for (let k = 0; k < n; k++) a.push([pos, i++]); return a; }));
   const slot = ([pos, idx]) => {
     const id = l.s[idx], p = id && sq.has(id) ? PL(id) : null;
     if (!p) return `<button class="slot empty" data-slot="${idx}" data-pos="${pos}" ${lk ? "disabled" : ""}><div class="face">${SIL}</div><div class="nm">${pos}</div></button>`;
-    const pp = lastJ ? ptsOf(id, lastJ) : null, played = lastJ && lastJ.st[id];
-    return `<button class="slot full" data-slot="${idx}" data-pos="${pos}"><div class="face">${shirt(p)}${l.c === id ? `<span class="cap">${CROWN}</span>` : ""}</div><div class="nm">${esc(p.n)}</div>${lastJ ? `<span class="badge ${!played ? "z" : pp < 0 ? "neg" : ""}" title="Puntos en la J${lastJ.n}">${played ? pp : "–"}</span>` : ""}</button>`;
+    return `<button class="slot full" data-slot="${idx}" data-pos="${pos}"><div class="face">${shirt(p)}<span class="esc">${crest(p.t)}</span><span class="ok">${CHK}</span>${l.c === id ? `<span class="cap">${CROWN}</span>` : ""}</div><div class="nm">${esc(p.n)}</div></button>`;
   };
   const opts = Object.keys(GAME.FORMS).map(f => `<option value="${f}" ${f === l.f ? "selected" : ""}>${f.replace(/-/g, "·")}</option>`).join("");
   const filled = l.s.filter(x => x && sq.has(x)).length;
@@ -627,8 +625,8 @@ function lineView() {
     (lk ? `<div class="lockmsg">La jornada ${c.n} ya ha empezado. La alineación está cerrada hasta que se publiquen los puntos.</div>` : "") +
     `<div class="row2"><select class="form" id="form" ${lk ? "disabled" : ""} aria-label="Formación">${opts}</select>
       <button class="capbtn ${S.capMode ? "on" : ""}" data-act="cap" ${lk ? "disabled" : ""}>${CROWN} ${S.capMode ? "Toca un jugador" : "Asignar capitán"}</button></div>
-    <div class="note">${filled}/11 alineados${filled < 11 ? " · Con menos de 11 no puntúas." : ""} · Los números son los puntos de la J${lastJ ? lastJ.n : "-"}. Toca un jugador para cambiarlo o ver su ficha.</div>
-    <div class="pitch">${lines.map(L => `<div class="line">${L.map(slot).join("")}</div>`).join("")}</div>`;
+    <div class="note">${filled}/11 alineados${filled < 11 ? " · Con menos de 11 no puntúas." : ""} · Toca un jugador para cambiarlo o ver su ficha.</div>
+    <div class="pitch ptsp">${lines.map(L => `<div class="line">${L.map(slot).join("")}</div>`).join("")}</div>`;
 }
 
 /* ---- tarjeta de jugador (plantilla y mercado) ---- */
