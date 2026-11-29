@@ -101,13 +101,15 @@ async function priceTick() {
   try {
     const J = await allJornadas();
     const fresh = Object.values(J).filter(j => j.n >= G.FIRST_J && jDone(j) && !pr.pub.includes(j.n));   // los precios cambian con la jornada completa
-    const last3 = Object.values(J).filter(j => j.n < G.FIRST_J || jDone(j)).sort((a, b) => b.n - a.n).slice(0, 3);
+    const done = Object.values(J).filter(j => j.n < G.FIRST_J || jDone(j)).sort((a, b) => b.n - a.n), last3 = done.slice(0, 3);
     pr.tr = pr.tr || {};   // tendencia de cada jugador: lo que le dejó su última jornada, se va apagando día a día
     // Aitor 2026-11-29: el precio NO depende de las pujas (somos pocos y muchos no juegan). Solo del rendimiento:
-    // forma = media de puntos de las 3 últimas jornadas. Buena forma → sube un poco cada día; mala o sin jugar → baja un poco.
+    // forma = media de las 3 últimas jornadas comparada con SU media de la temporada (2026-11-29: un crack que rinde lo de siempre apenas se mueve).
+    // Por encima de su media → sube un poco cada día; por debajo o sin jugar → baja un poco.
+    const ptsJ = (j, id) => G.mins(j, id) > 0 ? G.points(posOf(id), j, id) : 0, avg = (js, id) => js.length ? js.reduce((a, j) => a + ptsJ(j, id), 0) / js.length : 0;
     LIGA.players.forEach(p => {
-      const form = last3.length ? last3.reduce((a, j) => a + (G.mins(j, p.id) > 0 ? G.points(posOf(p.id), j, p.id) : 0), 0) / last3.length : 3;
-      let ch = Math.max(-0.004, Math.min(0.006, (form - 3) * 0.0012));
+      const diff = avg(last3, p.id) - avg(done, p.id);
+      let ch = Math.max(-0.004, Math.min(0.005, diff * 0.0012));
       let tr = (pr.tr[p.id] || 0) * 0.7;
       fresh.forEach(j => { tr += G.mins(j, p.id) > 0 ? Math.max(-0.02, Math.min(0.03, (G.points(posOf(p.id), j, p.id) - 3) * 0.005)) : -0.005; });
       pr.tr[p.id] = Math.abs(tr) < 0.0005 ? 0 : tr;
