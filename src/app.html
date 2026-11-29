@@ -172,6 +172,16 @@ select.form{background:var(--card);color:var(--fg);border:0;padding:10px 12px;fo
 .rjs{display:flex;gap:10px;overflow-x:auto;padding:12px 14px 16px;scrollbar-width:none}.rjs::-webkit-scrollbar{display:none}
 .rj{flex:none;width:44px;height:44px;border-radius:50%;background:#2a2c35;color:#9aa0ad;font-size:13px;font-weight:700;display:grid;place-items:center;line-height:1.05}
 .rj.on{background:#18a33a;color:#fff;width:48px;height:48px}.rj small{display:block;font-size:11px;font-weight:600}
+.ptsp{padding-left:4px;padding-right:4px}
+.ptsp .slot{min-width:0;width:0;flex:0 1 104px;flex-basis:min(19vw,104px);padding:0;overflow:visible}
+.ptsp .slot .nm{min-width:0;font-size:12px;padding:3px}
+.ptsp .line{gap:5px}
+.ptsp .badge{left:0;top:0;right:auto;bottom:auto;width:58%;height:48%;min-width:0;border-radius:0;box-shadow:none;padding:3px 5px;display:block;text-align:left;font-size:15px;line-height:1.1;color:#fff;background:#3fa535;clip-path:polygon(0 0,100% 0,0 100%);z-index:2;pointer-events:none}
+.ptsp .badge.z{background:#e8c33c} .ptsp .badge.neg{background:var(--bad)}
+.ptsp .esc{position:absolute;top:2px;right:2px;width:30%;z-index:2}
+.ptsp .ok{position:absolute;right:2px;bottom:2px;width:20px;height:20px;border-radius:50%;background:#2fa83f;display:grid;place-items:center;z-index:2}
+.ptsp .ok svg{width:12px;height:12px;fill:none;stroke:#fff;stroke-width:3.5}
+.ptsp .face .cap{top:auto;right:auto;left:3px;bottom:2px;filter:drop-shadow(0 0 2px #000)}
 .iosm button.dis{color:rgba(20,21,27,.35)}
 .lnk{color:#e5534b;font-size:14px;text-decoration:underline}
 .spill .clr{width:30px;height:30px;border-radius:50%;background:#14151b;display:grid;place-items:center;flex:none;color:#fff;font-size:18px;line-height:1}
@@ -581,6 +591,7 @@ function render() {
     const cl = (S.st.leagues || []).find(l => l.code === S.st.lg);
     bar.innerHTML = `<div class="mkbar"><div><span class="lname">${esc(cl ? cl.name : "LIGA")}</span><span class="sums"><span class="nums"><b>${eur(S.st.team.money)}</b><i>-${eur(bids)}</i><b>${eur(S.st.team.money - bids)}</b></span><span class="coin">€</span></span></div></div><div class="mkpad"></div>`; }
   const cjo = document.querySelector("#cjs .on"); if (cjo) cjo.parentNode.scrollLeft = cjo.offsetLeft - 12;
+  const rjo = document.querySelector("#main .rjs .on"); if (rjo) rjo.parentNode.scrollLeft += rjo.getBoundingClientRect().right - rjo.parentNode.getBoundingClientRect().right + 14;   // que se vea la jornada elegida
   renderSheet();
 }
 function tickTimers() { document.querySelectorAll("[data-ends]").forEach(el => el.textContent = hms(+el.dataset.ends - now())); }
@@ -670,10 +681,23 @@ function squadView() {
 /* ---- Puntos ---- */
 function ptsView() {
   const pl = fantasyJ().slice().reverse(); if (!pl.length) return `<div class="empty">El fantasy empieza a puntuar en la jornada ${GAME.POINTS_FROM}. Aquí verás tus puntos de cada jornada, jugador a jugador.</div>`;
-  return pl.map(J => { const r = GAME.teamPoints(S.st.team, J, posOf);
-    const rows = r.l.s.filter(Boolean).map(id => { const p = PL(id); if (!p) return ""; const v = ptsOf(id, J) * (id === r.l.c ? 2 : 1);
-      return `<tr><td><button data-ficha="${id}"><span class="pos ${posOf(id)}">${posOf(id)}</span> ${esc(p.n)}${id === r.l.c ? " (C ×2)" : ""}</button></td><td>${v}</td></tr>`; }).join("");
-    return `<div class="box"><h3>Jornada ${J.n}</h3>${r.total == null ? `<p>No has puntuado: ${r.why === "neg" ? "tenías saldo negativo al cierre (viernes 21:00)" : "alineación incompleta"}.</p>` : `<p>Total: <b>${r.total} puntos</b> · Premio: ${eur(Math.max(0, r.total) * GAME.PER_POINT)} €</p><table>${rows}</table>`}</div>`; }).join("");
+  const J = pl.find(x => x.n === S.ptj) || pl[0], r = GAME.teamPoints(S.st.team, J, posOf);   // pl[0] = última jornada publicada
+  const res = r.total == null ? `No has puntuado: ${r.why === "neg" ? "tenías saldo negativo al cierre (viernes 21:00)" : "alineación incompleta"}.` : `Total: <b>${r.total} puntos</b> · Premio: ${eur(Math.max(0, r.total) * GAME.PER_POINT)} €`;
+  return `${jStrip(pl.slice().reverse(), J, "ptj", r.total)}<p class="note" style="text-align:center">${res}</p>${ptsPitch(r.l, J)}`;
+}
+// Selector de jornadas (círculos); la elegida sale en verde con sus puntos
+function jStrip(list, J, key, total) {
+  return `<div class="rjs">${list.map(x => `<button class="rj ${x === J ? "on" : ""}" data-${key}="${x.n}">J${x.n}${x === J ? `<small>${total ?? "–"}</small>` : ""}</button>`).join("")}</div>`;
+}
+// Campo con los puntos de una jornada
+function ptsPitch(l, J) {
+  const rows = GAME.FORMS[l.f] || GAME.FORMS[Object.keys(GAME.FORMS)[0]];
+  let i = 1; const lines = [[0]].concat(rows.map(n => { const a = []; for (let k = 0; k < n; k++) a.push(i++); return a; }));
+  const slot = idx => { const id = l.s[idx], p = id && PL(id);
+    if (!p) return `<button class="slot empty" disabled><div class="face">${SIL}</div><div class="nm">–</div></button>`;
+    const pt = ptsOf(id, J) * (id === l.c ? 2 : 1), played = J.st[id];
+    return `<button class="slot full" data-ficha="${id}"><div class="face">${shirt(p)}<span class="badge ${!played ? "z" : pt < 0 ? "neg" : ""}">${played ? pt : "–"}</span><span class="esc">${crest(p.t)}</span>${played ? `<span class="ok">${CHK}</span>` : ""}${l.c === id ? `<span class="cap">${CROWN}</span>` : ""}</div><div class="nm">${esc(p.n)}</div></button>`; };
+  return `<div class="pitch ptsp">${lines.map(L => `<div class="line">${L.map(slot).join("")}</div>`).join("")}</div>`;
 }
 
 /* ---- Mercado ---- */
@@ -985,14 +1009,8 @@ function rivalView(sh) {
   else if (!pl.length) body = `<div class="empty">El fantasy empieza a puntuar en la jornada ${GAME.POINTS_FROM}.</div>`;
   else {
     const J = pl.find(x => x.n === sh.j) || pl[pl.length - 1], r = GAME.teamPoints(t, J, posOf), l = r.l, rows = GAME.FORMS[l.f] || GAME.FORMS[Object.keys(GAME.FORMS)[0]];
-    const strip = pl.map(x => `<button class="rj ${x === J ? "on" : ""}" data-rj="${x.n}">J${x.n}${x === J ? `<small>${(P[x.n] || {})[u] ?? "–"}</small>` : ""}</button>`).join("");
-    let i = 1; const lines = [[0]].concat(rows.map(n => { const a = []; for (let k = 0; k < n; k++) a.push(i++); return a; }));
-    const slot = idx => { const id = l.s[idx], p = id && PL(id);
-      if (!p) return `<button class="slot empty" disabled><div class="face">${SIL}</div><div class="nm">–</div></button>`;
-      const pt = ptsOf(id, J) * (id === l.c ? 2 : 1), played = J.st[id];
-      return `<button class="slot full" data-ficha="${id}"><div class="face">${shirt(p)}${l.c === id ? `<span class="cap">${CROWN}</span>` : ""}</div><div class="nm">${esc(p.n)}</div><span class="badge ${!played ? "z" : pt < 0 ? "neg" : ""}">${played ? pt : "–"}</span></button>`; };
-    body = `<div class="rjs">${strip}</div>${r.total == null ? `<p class="note" style="text-align:center">No puntuó: ${r.why === "neg" ? "saldo negativo al cierre" : "alineación incompleta"}.</p>` : ""}
-      <div class="pitch">${lines.map(L => `<div class="line">${L.map(slot).join("")}</div>`).join("")}</div>`;
+    const strip = jStrip(pl, J, "rj", (P[J.n] || {})[u]);
+    body = `${strip}${r.total == null ? `<p class="note" style="text-align:center">No puntuó: ${r.why === "neg" ? "saldo negativo al cierre" : "alineación incompleta"}.</p>` : ""}${ptsPitch(l, J)}`;
   }
   let over = "";
   if (sh.menu) { const ci = clauseInfo(sh.menu), canCl = ci && now() >= ci.until && !GAME.clauseBlocked(now());
@@ -1108,6 +1126,7 @@ document.addEventListener("click", async e => {
   if (d.sub) { S.sub[S.view] = d.sub; scrollTo(0, 0); return render(); }
   if (d.mpos) { S.mpos = d.mpos; return render(); }
   if (d.tj) { S.tj = +d.tj; return render(); }
+  if (d.ptj) { S.ptj = +d.ptj; return render(); }
   if (d.cj) { S.cj = +d.cj; return render(); }
   if (d.ficha) { S.sheet = { t: "ficha", id: d.ficha, prev: S.sheet && (S.sheet.t === "search" || S.sheet.t === "rival") ? S.sheet : null }; return renderSheet(); }
   if (d.lg) { setLg(d.lg); S.view = "team"; S.sheet = null; S.imp = null; scrollTo(0, 0); return refresh(); }
