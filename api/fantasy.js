@@ -100,7 +100,7 @@ async function priceTick() {
   if (!(await redis("SET", "lock:prices", "1", "NX", "EX", 30))) return pr;
   try {
     const [dem, uns, J] = await Promise.all([hgetall("dem"), hgetall("uns"), allJornadas()]);
-    const fresh = Object.values(J).filter(j => j.n >= G.FIRST_J && j.publicada && !pr.pub.includes(j.n));
+    const fresh = Object.values(J).filter(j => j.n >= G.FIRST_J && jDone(j) && !pr.pub.includes(j.n));   // los precios cambian con la jornada completa
     pr.tr = pr.tr || {};   // tendencia de cada jugador: lo que le dejó su última jornada, se va apagando día a día
     LIGA.players.forEach(p => {
       let ch = Math.min(0.02, 0.005 * (+dem[p.id] || 0)) - Math.min(0.015, 0.005 * (+uns[p.id] || 0));   // Aitor 2026-11-24: cambios más suaves, como LaLiga Fantasy (los que más suben, 1-2 M al día)
@@ -191,8 +191,9 @@ async function snapLeague(kk, n, force) {
 function dropFromLineups(t, pid) { Object.values(t.lineups || {}).forEach(l => { l.s = (l.s || []).map(x => x === pid ? null : x); if (l.c === pid) l.c = null; }); }
 
 /* ---------- jornada en juego y cierre de alineaciones ---------- */
+const jDone = j => !!(j && j.publicada && (!j.faltan || Date.now() - (j.first || j.publicada) > 2 * 864e5));   // con partidos pendientes sigue en juego (máx. 2 días)
 function currentJ(J) {
-  let n = G.FIRST_J; while (J[n] && J[n].publicada) n++;
+  let n = G.FIRST_J; while (jDone(J[n])) n++;
   const cal = LIGA.calendar[n] || [], kick = cal.map(m => G.madridTs(m[2])).filter(x => x > 0);
   return { n, lock: G.jornadaLock(kick), matches: cal };
 }
@@ -243,6 +244,7 @@ async function payJornada(n, Jn, leagues) {
             : ["reward", `En la jornada ${n}, ${t.name || u} ha ganado ${(Math.max(0, r.total) * G.PER_POINT).toLocaleString("es-ES")}€ (${r.total} puntos)`]); }
         if (!users.length) continue;
         await redis("HSET", kk("points"), String(n), JSON.stringify(pts));
+        if (Jn.faltan) { await log(kk, "jornada", `Puntos provisionales de la jornada ${n}: faltan ${Jn.faltan} partidos.`); continue; }
         for (const [t, x] of logs) await log(kk, t, x);
         await log(kk, "jornada", `Puntos de la jornada ${n} publicados.`);
       }
@@ -273,17 +275,19 @@ async function autoJornada(leagues, force, cron) {
     const ps = await FF.jornada(jn); if (!ps.length) { out.push(`J${jn}: sin partidos`); continue; }
     const played = ps.filter(p => p.jugado), faltan = ps.length - played.length, last = Math.max(...ps.map(p => p.ts || 0));
     if (!played.length) { out.push(`J${jn}: aún no se ha jugado`); continue; }
-    if (imp[jn] && imp[jn].faltan === faltan && (imp[jn].fx || "[]") === fxOf(jn)) { out.push(`J${jn}: sin cambios`); continue; }
-    if (faltan && Date.now() < last + 6 * 3600e3) { out.push(`J${jn}: faltan ${faltan} partidos por jugar`); continue; }
     const actas = await Promise.all(played.map(p => FF.actaHtml(p.cod).then(h => FF.parseActaHtml(h, p.cod, p.local, p.visitante)).then(d => d && fixActa(d, jn)).catch(() => null)));
-    const matches = [], st = {}; let bad = 0;
-    for (const d of actas) { if (!d || tid(d.local) == null || tid(d.visitante) == null) { bad++; continue; }
+    const matches = [], st = {}; let bad = 0, sinActa = 0;
+    for (const d of actas) { if (!d) { sinActa++; continue; }   // jugado pero el acta aún no está subida
+      if (tid(d.local) == null || tid(d.visitante) == null) { bad++; continue; }
       const r = G.parseActa(d, tid); matches.push(r.match); Object.entries(r.st).forEach(([pid, x]) => { if (PL[pid]) st[pid] = x; }); }
     if (bad) { out.push(`J${jn}: no se han podido leer ${bad} actas`); continue; }
+    if (!matches.length) { out.push(`J${jn}: aún no hay actas`); continue; }
+    const pend = faltan + sinActa;
+    if (imp[jn] && imp[jn].faltan === pend && imp[jn].matches.length === matches.length && (imp[jn].fx || "[]") === fxOf(jn)) { out.push(`J${jn}: sin cambios`); continue; }
     matches.sort((a, b) => a[4] < b[4] ? -1 : 1);
-    const Jn = { n: jn, matches, st, publicada: Date.now(), auto: 1, faltan: faltan + bad, fx: fxOf(jn) };
+    const Jn = { n: jn, matches, st, publicada: Date.now(), first: (imp[jn] && imp[jn].first) || Date.now(), auto: 1, faltan: pend, fx: fxOf(jn) };
     await redis("HSET", "jornadas", String(jn), JSON.stringify(Jn)); await payJornada(jn, Jn, leagues);
-    out.push(`J${jn} publicada (${matches.length} partidos${faltan ? ", faltan " + faltan : ""})`);
+    out.push(`J${jn} publicada (${matches.length} partidos${pend ? ", faltan " + pend : ""})`);
   }
   return { msg: out.join(" · ") };
 }
